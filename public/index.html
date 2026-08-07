@@ -1,0 +1,404 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <title>Multi Interaction Test</title>
+    <style>
+      * {
+        box-sizing: border-box;
+      }
+      body {
+        font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+        font-size: 12px;
+        margin: 0;
+        padding: 12px;
+        color: #1a1a1a;
+        background: #fff;
+      }
+      h1 {
+        font-size: 13px;
+        margin: 0 0 12px;
+      }
+      .box {
+        border: 1px solid #ddd;
+        border-radius: 6px;
+        padding: 8px 10px;
+        margin-bottom: 10px;
+      }
+      .box p {
+        margin: 2px 0;
+      }
+      .label {
+        color: #888;
+      }
+      button {
+        width: 100%;
+        padding: 8px;
+        font-size: 12px;
+        font-weight: 600;
+        border: none;
+        border-radius: 6px;
+        background: #7b61ff;
+        color: #fff;
+        cursor: pointer;
+      }
+      button:disabled {
+        background: #ccc;
+        cursor: not-allowed;
+      }
+      #log {
+        margin-top: 10px;
+        max-height: 100px;
+        overflow-y: auto;
+        font-size: 10px;
+        color: #999;
+        white-space: pre-wrap;
+      }
+      .result {
+        margin-top: 10px;
+        padding: 8px 10px;
+        border-radius: 6px;
+        font-weight: 600;
+      }
+      .result.ok {
+        background: #e3f9e5;
+        color: #1a7f37;
+        border: 1px solid #1a7f37;
+      }
+      .result.bad {
+        background: #fdecea;
+        color: #c0342c;
+        border: 1px solid #c0342c;
+      }
+      .result.warn {
+        background: #fff8e1;
+        color: #8a6d00;
+        border: 1px solid #c9a400;
+      }
+      h2 {
+        font-size: 12px;
+        margin: 16px 0 6px;
+      }
+      .interaction-row {
+        border: 1px solid #ddd;
+        border-radius: 6px;
+        padding: 8px 10px;
+        margin-bottom: 8px;
+      }
+      .interaction-row .title {
+        font-size: 11px;
+        margin: 0 0 4px;
+      }
+      .interaction-row textarea {
+        width: 100%;
+        font-size: 11px;
+        font-family: inherit;
+        resize: vertical;
+        padding: 4px 6px;
+        border: 1px solid #ccc;
+        border-radius: 4px;
+        background: #fff;
+      }
+      .interaction-row .status {
+        display: block;
+        margin-top: 4px;
+        font-size: 10px;
+        color: #999;
+      }
+      .interaction-row .status.saving {
+        color: #8a6d00;
+      }
+      .interaction-row .status.saved {
+        color: #1a7f37;
+      }
+      pre.output {
+        margin-top: 8px;
+        max-height: 160px;
+        overflow: auto;
+        background: #f6f6f6;
+        border: 1px solid #ddd;
+        border-radius: 6px;
+        padding: 6px 8px;
+        font-size: 10px;
+        white-space: pre-wrap;
+        word-break: break-word;
+      }
+    </style>
+  </head>
+  <body>
+    <h1>Multi Interaction Test</h1>
+
+    <div class="box">
+      <p><span class="label">Selected shape:</span> <span id="shapeName">none</span></p>
+      <p><span class="label">Existing interactions:</span> <span id="interactionsCount">-</span></p>
+      <p><span class="label">Boards on page:</span> <span id="boardsCount">-</span></p>
+    </div>
+
+    <button id="addTwoBtn" disabled>Add 2 click-interactions</button>
+    <button id="inspectBtn" disabled style="margin-top: 6px; background: #444">
+      Inspect interactions (JSON)
+    </button>
+    <button id="testDataBtn" disabled style="margin-top: 6px; background: #444">
+      Test plugin data (read/write)
+    </button>
+
+    <div id="resultBox"></div>
+    <pre id="inspectOutput" class="output"></pre>
+
+    <h2>Branch condition notes</h2>
+    <div id="interactionsList"></div>
+
+    <button id="exportBtn" disabled style="background: #2b7a3f">
+      Export annotated JSON
+    </button>
+    <pre id="exportOutput" class="output"></pre>
+
+    <div id="log"></div>
+
+    <script>
+      const shapeNameEl = document.getElementById("shapeName");
+      const interactionsCountEl = document.getElementById("interactionsCount");
+      const boardsCountEl = document.getElementById("boardsCount");
+      const addTwoBtn = document.getElementById("addTwoBtn");
+      const inspectBtn = document.getElementById("inspectBtn");
+      const testDataBtn = document.getElementById("testDataBtn");
+      const resultBox = document.getElementById("resultBox");
+      const inspectOutput = document.getElementById("inspectOutput");
+      const interactionsListEl = document.getElementById("interactionsList");
+      const exportBtn = document.getElementById("exportBtn");
+      const exportOutput = document.getElementById("exportOutput");
+      const logEl = document.getElementById("log");
+
+      // Holds text the user has typed but not yet flushed to plugin data,
+      // per interaction key. Re-renders (triggered by another row's
+      // autosave firing, or by re-selecting the shape) must preserve this
+      // instead of overwriting it with the last-saved server value.
+      const editBuffer = {};
+      const saveTimers = {};
+      const AUTO_SAVE_DELAY_MS = 800;
+
+      // While an IME composition (e.g. Japanese kana->kanji conversion) is
+      // in progress in some row's textarea, a full re-render (which tears
+      // down and recreates every textarea DOM node) would rip that node out
+      // from under the OS-level IME session and force-commit whatever was
+      // typed so far. So: track which key is composing, and while it's set,
+      // stash any incoming render instead of applying it immediately.
+      let composingKey = null;
+      let pendingList = null;
+
+      function renderInteractions(list) {
+        if (composingKey !== null) {
+          pendingList = list;
+          return;
+        }
+
+        // Rebuilding the DOM below would otherwise steal focus away from
+        // whatever textarea the user is typing in the moment its own
+        // autosave lands (a very common case, since autosave completing is
+        // exactly what triggers this re-render). Capture focus + cursor
+        // position first and restore it on the matching row afterwards.
+        const active = document.activeElement;
+        let restoreKey = null;
+        let restoreStart = null;
+        let restoreEnd = null;
+        if (active && active.tagName === "TEXTAREA" && interactionsListEl.contains(active)) {
+          restoreKey = active.dataset.key;
+          restoreStart = active.selectionStart;
+          restoreEnd = active.selectionEnd;
+        }
+
+        interactionsListEl.innerHTML = "";
+        exportBtn.disabled = !list || list.length === 0;
+
+        if (!list || list.length === 0) {
+          const empty = document.createElement("p");
+          empty.className = "label";
+          empty.textContent = "No interactions on the selected shape.";
+          interactionsListEl.appendChild(empty);
+          return;
+        }
+
+        list.forEach((item) => {
+          const row = document.createElement("div");
+          row.className = "interaction-row";
+
+          // destinationName is a user-controlled Penpot board name - build
+          // this via DOM text nodes, not innerHTML, so a maliciously named
+          // board (e.g. containing "<img src=x onerror=...>") can't run
+          // script inside the plugin panel.
+          const title = document.createElement("p");
+          title.className = "title";
+          const triggerEl = document.createElement("strong");
+          triggerEl.textContent = item.trigger;
+          title.appendChild(triggerEl);
+          title.appendChild(
+            document.createTextNode(" → " + item.actionType + ": " + (item.destinationName || "?"))
+          );
+          row.appendChild(title);
+
+          const hasUnsavedEdit = Object.prototype.hasOwnProperty.call(editBuffer, item.key);
+          if (hasUnsavedEdit && editBuffer[item.key] === item.comment) {
+            // Our own autosave for this key landed since the last render.
+            delete editBuffer[item.key];
+          }
+          const pending = Object.prototype.hasOwnProperty.call(editBuffer, item.key);
+
+          const textarea = document.createElement("textarea");
+          textarea.rows = 2;
+          textarea.value = pending ? editBuffer[item.key] : item.comment;
+          textarea.placeholder = 'Branch condition, e.g. "if logged in"';
+          textarea.dataset.key = item.key;
+          row.appendChild(textarea);
+
+          const status = document.createElement("span");
+          status.className = "status";
+          status.textContent = pending ? "Saving…" : "Saved";
+          if (pending) {
+            status.classList.add("saving");
+          } else {
+            status.classList.add("saved");
+          }
+          row.appendChild(status);
+
+          function scheduleSave() {
+            if (saveTimers[item.key]) {
+              clearTimeout(saveTimers[item.key]);
+            }
+            saveTimers[item.key] = setTimeout(() => {
+              delete saveTimers[item.key];
+              parent.postMessage({ type: "save-note", key: item.key, text: textarea.value }, "*");
+            }, AUTO_SAVE_DELAY_MS);
+          }
+
+          textarea.addEventListener("compositionstart", () => {
+            composingKey = item.key;
+            if (saveTimers[item.key]) {
+              clearTimeout(saveTimers[item.key]);
+              delete saveTimers[item.key];
+            }
+          });
+
+          textarea.addEventListener("compositionend", () => {
+            composingKey = null;
+            editBuffer[item.key] = textarea.value;
+            status.textContent = "Saving…";
+            status.className = "status saving";
+            scheduleSave();
+
+            // A render that arrived mid-composition was stashed instead of
+            // applied; now that composition is done, apply it (it'll fold
+            // in this row's still-unsaved edit via editBuffer as usual).
+            if (pendingList !== null) {
+              const toApply = pendingList;
+              pendingList = null;
+              renderInteractions(toApply);
+            }
+          });
+
+          textarea.addEventListener("input", (event) => {
+            editBuffer[item.key] = textarea.value;
+
+            // event.isComposing covers the case where a browser fires
+            // 'input' during composition without us having seen a
+            // 'compositionstart' yet on this exact keystroke.
+            if (event.isComposing) {
+              status.textContent = "…";
+              status.className = "status saving";
+              return;
+            }
+
+            status.textContent = "Saving…";
+            status.className = "status saving";
+            scheduleSave();
+          });
+
+          interactionsListEl.appendChild(row);
+
+          if (item.key === restoreKey) {
+            textarea.focus();
+            if (restoreStart !== null && restoreEnd !== null) {
+              textarea.setSelectionRange(restoreStart, restoreEnd);
+            }
+          }
+        });
+      }
+
+      function log(msg) {
+        const line = document.createElement("div");
+        line.textContent = msg;
+        logEl.appendChild(line);
+        logEl.scrollTop = logEl.scrollHeight;
+      }
+
+      addTwoBtn.addEventListener("click", () => {
+        parent.postMessage({ type: "add-two" }, "*");
+      });
+
+      inspectBtn.addEventListener("click", () => {
+        parent.postMessage({ type: "inspect" }, "*");
+      });
+
+      testDataBtn.addEventListener("click", () => {
+        parent.postMessage({ type: "test-plugin-data" }, "*");
+      });
+
+      exportBtn.addEventListener("click", () => {
+        parent.postMessage({ type: "export" }, "*");
+      });
+
+      window.addEventListener("message", (event) => {
+        const message = event.data;
+        if (!message || !message.type) {
+          return;
+        }
+
+        if (message.type === "selection") {
+          shapeNameEl.textContent = message.shapeName || "none";
+          interactionsCountEl.textContent = message.interactionsCount;
+          boardsCountEl.textContent = message.boardsCount;
+          addTwoBtn.disabled = !message.shapeName;
+          inspectBtn.disabled = !message.shapeName;
+          testDataBtn.disabled = !message.shapeName;
+        } else if (message.type === "inspect") {
+          inspectOutput.textContent = message.data;
+        } else if (message.type === "interactions") {
+          renderInteractions(message.list);
+        } else if (message.type === "export") {
+          exportOutput.textContent = message.data;
+        } else if (message.type === "test-plugin-data") {
+          resultBox.innerHTML = "";
+          const div = document.createElement("div");
+          div.className = "result " + (message.ok && message.roundTripped ? "ok" : "bad");
+          div.textContent = message.message;
+          resultBox.appendChild(div);
+        } else if (message.type === "log") {
+          log(message.message);
+        } else if (message.type === "result") {
+          resultBox.innerHTML = "";
+          const div = document.createElement("div");
+
+          if (!message.ok) {
+            div.className = "result warn";
+            div.textContent = message.message;
+          } else {
+            div.className = "result " + (message.supported ? "ok" : "bad");
+            div.textContent =
+              "Before: " +
+              message.before +
+              " -> After: " +
+              message.after +
+              "\n" +
+              message.message;
+          }
+
+          resultBox.appendChild(div);
+        }
+      });
+
+      // Tell plugin.js our message listener is attached and it's now safe
+      // to push initial state (avoids a race where the plugin sends before
+      // this iframe has finished loading).
+      parent.postMessage({ type: "ready" }, "*");
+    </script>
+  </body>
+</html>

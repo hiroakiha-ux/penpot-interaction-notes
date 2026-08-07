@@ -1,0 +1,7 @@
+{
+  "name": "Multi Interaction Test",
+  "description": "Adds two interactions to the selected shape to test whether multiple interactions are retained.",
+  "version": 2,
+  "code": "plugin.js",
+  "permissions": ["content:read", "content:write"]
+}
