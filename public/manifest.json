@@ -1,7 +1,8 @@
 {
-  "name": "Multi Interaction Test",
-  "description": "Adds two interactions to the selected shape to test whether multiple interactions are retained.",
+  "name": "Interaction Notes",
+  "description": "Attach branch-condition notes to prototype interactions, readable via Penpot's MCP integration for AI-driven code generation.",
   "version": 2,
   "code": "plugin.js",
+  "icon": "icon.png",
   "permissions": ["content:read", "content:write"]
 }

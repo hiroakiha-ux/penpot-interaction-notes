@@ -2,7 +2,7 @@
 <html lang="en">
   <head>
     <meta charset="UTF-8" />
-    <title>Multi Interaction Test</title>
+    <title>Interaction Notes</title>
     <style>
       * {
         box-sizing: border-box;
@@ -45,35 +45,6 @@
       button:disabled {
         background: #ccc;
         cursor: not-allowed;
-      }
-      #log {
-        margin-top: 10px;
-        max-height: 100px;
-        overflow-y: auto;
-        font-size: 10px;
-        color: #999;
-        white-space: pre-wrap;
-      }
-      .result {
-        margin-top: 10px;
-        padding: 8px 10px;
-        border-radius: 6px;
-        font-weight: 600;
-      }
-      .result.ok {
-        background: #e3f9e5;
-        color: #1a7f37;
-        border: 1px solid #1a7f37;
-      }
-      .result.bad {
-        background: #fdecea;
-        color: #c0342c;
-        border: 1px solid #c0342c;
-      }
-      .result.warn {
-        background: #fff8e1;
-        color: #8a6d00;
-        border: 1px solid #c9a400;
       }
       h2 {
         font-size: 12px;
@@ -126,24 +97,12 @@
     </style>
   </head>
   <body>
-    <h1>Multi Interaction Test</h1>
+    <h1>Interaction Notes</h1>
 
     <div class="box">
       <p><span class="label">Selected shape:</span> <span id="shapeName">none</span></p>
       <p><span class="label">Existing interactions:</span> <span id="interactionsCount">-</span></p>
-      <p><span class="label">Boards on page:</span> <span id="boardsCount">-</span></p>
     </div>
-
-    <button id="addTwoBtn" disabled>Add 2 click-interactions</button>
-    <button id="inspectBtn" disabled style="margin-top: 6px; background: #444">
-      Inspect interactions (JSON)
-    </button>
-    <button id="testDataBtn" disabled style="margin-top: 6px; background: #444">
-      Test plugin data (read/write)
-    </button>
-
-    <div id="resultBox"></div>
-    <pre id="inspectOutput" class="output"></pre>
 
     <h2>Branch condition notes</h2>
     <div id="interactionsList"></div>
@@ -153,21 +112,12 @@
     </button>
     <pre id="exportOutput" class="output"></pre>
 
-    <div id="log"></div>
-
     <script>
       const shapeNameEl = document.getElementById("shapeName");
       const interactionsCountEl = document.getElementById("interactionsCount");
-      const boardsCountEl = document.getElementById("boardsCount");
-      const addTwoBtn = document.getElementById("addTwoBtn");
-      const inspectBtn = document.getElementById("inspectBtn");
-      const testDataBtn = document.getElementById("testDataBtn");
-      const resultBox = document.getElementById("resultBox");
-      const inspectOutput = document.getElementById("inspectOutput");
       const interactionsListEl = document.getElementById("interactionsList");
       const exportBtn = document.getElementById("exportBtn");
       const exportOutput = document.getElementById("exportOutput");
-      const logEl = document.getElementById("log");
 
       // Holds text the user has typed but not yet flushed to plugin data,
       // per interaction key. Re-renders (triggered by another row's
@@ -323,25 +273,6 @@
         });
       }
 
-      function log(msg) {
-        const line = document.createElement("div");
-        line.textContent = msg;
-        logEl.appendChild(line);
-        logEl.scrollTop = logEl.scrollHeight;
-      }
-
-      addTwoBtn.addEventListener("click", () => {
-        parent.postMessage({ type: "add-two" }, "*");
-      });
-
-      inspectBtn.addEventListener("click", () => {
-        parent.postMessage({ type: "inspect" }, "*");
-      });
-
-      testDataBtn.addEventListener("click", () => {
-        parent.postMessage({ type: "test-plugin-data" }, "*");
-      });
-
       exportBtn.addEventListener("click", () => {
         parent.postMessage({ type: "export" }, "*");
       });
@@ -355,43 +286,10 @@
         if (message.type === "selection") {
           shapeNameEl.textContent = message.shapeName || "none";
           interactionsCountEl.textContent = message.interactionsCount;
-          boardsCountEl.textContent = message.boardsCount;
-          addTwoBtn.disabled = !message.shapeName;
-          inspectBtn.disabled = !message.shapeName;
-          testDataBtn.disabled = !message.shapeName;
-        } else if (message.type === "inspect") {
-          inspectOutput.textContent = message.data;
         } else if (message.type === "interactions") {
           renderInteractions(message.list);
         } else if (message.type === "export") {
           exportOutput.textContent = message.data;
-        } else if (message.type === "test-plugin-data") {
-          resultBox.innerHTML = "";
-          const div = document.createElement("div");
-          div.className = "result " + (message.ok && message.roundTripped ? "ok" : "bad");
-          div.textContent = message.message;
-          resultBox.appendChild(div);
-        } else if (message.type === "log") {
-          log(message.message);
-        } else if (message.type === "result") {
-          resultBox.innerHTML = "";
-          const div = document.createElement("div");
-
-          if (!message.ok) {
-            div.className = "result warn";
-            div.textContent = message.message;
-          } else {
-            div.className = "result " + (message.supported ? "ok" : "bad");
-            div.textContent =
-              "Before: " +
-              message.before +
-              " -> After: " +
-              message.after +
-              "\n" +
-              message.message;
-          }
-
-          resultBox.appendChild(div);
         }
       });
 
